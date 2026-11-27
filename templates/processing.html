@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}Processing Resume{% endblock %}
+{% block content %}
+<section id="processing-page" class="panel processing" data-job-id="{{ job_id }}">
+    <span class="eyebrow">Step 2 of 3</span>
+    <h1>Processing your resume</h1>
+    <p id="processing-message">{{ job.message }}</p>
+    <div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ job.progress }}">
+        <div id="progress-bar" class="progress-bar" style="width: {{ job.progress }}%"></div>
+    </div>
+    <div id="processing-error" class="alert alert-error hidden"></div>
+    <p class="muted">You will be redirected to the editable preview automatically.</p>
+</section>
+{% endblock %}

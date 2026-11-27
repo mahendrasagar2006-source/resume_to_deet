@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block title %}Profile Confirmed{% endblock %}
+{% block content %}
+<section class="panel confirmation">
+    <div class="success-mark">&#10003;</div>
+    <h1>Your DEET-ready profile is confirmed</h1>
+    <p class="lead">Nothing was submitted automatically. Review the final details, download the JSON profile, then continue to the official DEET registration page.</p>
+
+    {% if persisted %}
+    <div class="alert alert-success">Your verified profile was saved locally because you opted in.</div>
+    {% else %}
+    <div class="alert alert-info">Your verified profile was not saved to the database.</div>
+    {% endif %}
+
+    <div class="confirmation-grid">
+        <div>
+            <h3>Profile summary</h3>
+            <table class="summary-table">
+                <tbody>
+                    <tr><th>Name</th><td>{{ final_profile.profile.personal_details.full_name }}</td></tr>
+                    <tr><th>Email</th><td>{{ final_profile.profile.personal_details.email }}</td></tr>
+                    <tr><th>Mobile</th><td>{{ final_profile.profile.personal_details.mobile }}</td></tr>
+                    <tr><th>Qualification</th><td>{{ final_profile.profile.highest_qualification or 'Not specified' }}</td></tr>
+                    <tr><th>Experience status</th><td>{{ final_profile.deet_mapping.deet_fields.experience_status or 'Not specified' }}</td></tr>
+                    <tr><th>Skills</th><td>{{ final_profile.profile.skills|join(', ') }}</td></tr>
+                </tbody>
+            </table>
+        </div>
+        <div>
+            <h3>Next steps</h3>
+            <ol class="next-steps">
+                <li>Download your verified profile.</li>
+                <li>Open the official DEET registration page.</li>
+                <li>Enter sensitive fields yourself, including OTP verification.</li>
+            </ol>
+            <div class="confirmation-actions">
+                <a class="btn btn-primary" href="{{ url_for('download') }}">Download JSON</a>
+                <a class="btn btn-secondary" href="{{ portal_url }}" target="_blank" rel="noopener noreferrer">Continue to DEET</a>
+            </div>
+        </div>
+    </div>
+
+    <form method="post" action="{{ url_for('reset') }}" class="reset-form">
+        <button class="btn btn-link" type="submit">Start another resume</button>
+    </form>
+</section>
+{% endblock %}

@@ -1,0 +1,11 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+uploads/*
+!uploads/.gitkeep
+database/*.db
+reports/accuracy_report.json
+reports/accuracy_report.md
+.pytest_cache/
+.DS_Store

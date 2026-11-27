@@ -1,0 +1,318 @@
+{% extends "base.html" %}
+{% macro status_class(status) -%}
+{% if status == 'missing' %}missing{% elif status == 'needs_verification' %}needs-verification{% endif %}
+{%- endmacro %}
+
+{% macro field(label, name, value, status, placeholder='') -%}
+<div class="form-field {{ status_class(status) }}">
+    <label for="{{ name }}">{{ label }}</label>
+    <input id="{{ name }}" name="{{ name }}" value="{{ value or '' }}" placeholder="{{ placeholder }}">
+    {% if status %}<small class="field-status">{{ status.replace('_', ' ') }}</small>{% endif %}
+</div>
+{%- endmacro %}
+
+{% macro repeat_input(prefix, index, key, label, value, status) -%}
+<div class="form-field {{ status_class(status) }}">
+    <label>{{ label }}</label>
+    <input name="{{ prefix }}-{{ index }}-{{ key }}" value="{{ value or '' }}">
+</div>
+{%- endmacro %}
+
+{% macro repeat_textarea(prefix, index, key, label, value) -%}
+<div class="form-field form-field-wide">
+    <label>{{ label }}</label>
+    <textarea name="{{ prefix }}-{{ index }}-{{ key }}" rows="2">{{ value or '' }}</textarea>
+</div>
+{%- endmacro %}
+{% block title %}Verify DEET Profile{% endblock %}
+{% block content %}
+<section class="panel">
+    <div class="panel-heading">
+        <div>
+            <span class="eyebrow">Step 3 of 3</span>
+            <h1>Verify your DEET-ready profile</h1>
+            <p>Review every field. Highlighted items are missing or need confirmation.</p>
+        </div>
+        <div class="legend">
+            <span class="legend-item"><i class="dot missing-dot"></i> Missing</span>
+            <span class="legend-item"><i class="dot verify-dot"></i> Needs verification</span>
+        </div>
+    </div>
+
+    {% if errors %}
+    <div class="alert alert-error" role="alert">
+        <strong>Please fix the following:</strong>
+        <ul>{% for error in errors %}<li>{{ error }}</li>{% endfor %}</ul>
+    </div>
+    {% endif %}
+
+    {% if warnings %}
+    <div class="alert alert-warning" role="alert">
+        <strong>Extraction notes:</strong>
+        <ul>{% for warning in warnings %}<li>{{ warning }}</li>{% endfor %}</ul>
+    </div>
+    {% endif %}
+
+    <div class="summary-strip">
+        <span><strong>Text read:</strong> {{ text_length }} characters</span>
+        <span><strong>Method:</strong> {{ extraction_method }}</span>
+        <span><strong>Missing mandatory:</strong> {{ mapping.missing_mandatory|length }}</span>
+    </div>
+
+    <form id="preview-form" method="post" action="{{ url_for('preview') }}">
+        <section class="form-section">
+            <h2>1. Personal Details</h2>
+            <div class="form-grid">
+                {{ field('Full name', 'personal-full_name', profile.personal_details.full_name, statuses.get('personal_details.full_name')) }}
+                {{ field('Email', 'personal-email', profile.personal_details.email, statuses.get('personal_details.email'), 'name@example.com') }}
+                {{ field('Mobile', 'personal-mobile', profile.personal_details.mobile, statuses.get('personal_details.mobile'), '10-digit number') }}
+                {{ field('City', 'personal-city', profile.personal_details.city, statuses.get('personal_details.city')) }}
+                {{ field('State', 'personal-state', profile.personal_details.state, statuses.get('personal_details.state')) }}
+                {{ field('PIN code', 'personal-pincode', profile.personal_details.pincode, statuses.get('personal_details.pincode')) }}
+                <div class="form-field form-field-wide {{ status_class(statuses.get('personal_details.address')) }}">
+                    <label for="personal-address">Address</label>
+                    <textarea id="personal-address" name="personal-address" rows="2">{{ profile.personal_details.address or '' }}</textarea>
+                </div>
+                {{ field('LinkedIn URL', 'personal-linkedin', profile.personal_details.linkedin, statuses.get('personal_details.linkedin'), 'https://linkedin.com/in/...') }}
+                {{ field('GitHub URL', 'personal-github', profile.personal_details.github, statuses.get('personal_details.github'), 'https://github.com/...') }}
+                {{ field('Portfolio URL', 'personal-portfolio', profile.personal_details.portfolio, statuses.get('personal_details.portfolio'), 'https://...') }}
+                <div class="form-field">
+                    <label for="is_fresher">Experience status</label>
+                    <select id="is_fresher" name="is_fresher">
+                        <option value="unknown" {% if profile.is_fresher is none %}selected{% endif %}>Not specified</option>
+                        <option value="true" {% if profile.is_fresher is true %}selected{% endif %}>Fresher</option>
+                        <option value="false" {% if profile.is_fresher is false %}selected{% endif %}>Experienced</option>
+                    </select>
+                    <small class="field-status">{{ statuses.get('is_fresher', '').replace('_', ' ') }}</small>
+                </div>
+            </div>
+        </section>
+
+        <section class="form-section">
+            <div class="section-heading">
+                <h2>2. Education</h2>
+                <button class="btn btn-small" type="button" data-add data-template="education-template" data-list="education-list" data-prefix="education">+ Add education</button>
+            </div>
+            <div id="education-list" class="repeat-list">
+                {% for item in profile.education %}
+                <div class="repeat-item" data-prefix="education">
+                    {{ repeat_input('education', loop.index0, 'qualification', 'Qualification', item.qualification, statuses.get('education')) }}
+                    {{ repeat_input('education', loop.index0, 'specialization', 'Specialization', item.specialization, '') }}
+                    {{ repeat_input('education', loop.index0, 'institution', 'College / University', item.institution, '') }}
+                    {{ repeat_input('education', loop.index0, 'graduation_year', 'Graduation year', item.graduation_year, '') }}
+                    {{ repeat_input('education', loop.index0, 'percentage_or_cgpa', 'Percentage / CGPA', item.percentage_or_cgpa, '') }}
+                    <button class="remove-item" type="button">Remove</button>
+                </div>
+                {% endfor %}
+            </div>
+        </section>
+
+        <section class="form-section">
+            <div class="section-heading">
+                <h2>3. Technical Skills</h2>
+                <button class="btn btn-small" type="button" data-add data-template="skills-template" data-list="skills-list" data-prefix="skills">+ Add skill</button>
+            </div>
+            <div id="skills-list" class="repeat-list compact-list">
+                {% for item in profile.get('skill_items', []) %}
+                <div class="repeat-item compact-item" data-prefix="skills">
+                    <input name="skills-{{ loop.index0 }}-name" value="{{ item.name or '' }}" placeholder="Skill name">
+                    <select name="skills-{{ loop.index0 }}-category">
+                        {% for category in skill_categories + ['Other'] %}
+                        <option value="{{ category }}" {% if item.category == category %}selected{% endif %}>{{ category }}</option>
+                        {% endfor %}
+                    </select>
+                    <button class="remove-item" type="button">Remove</button>
+                </div>
+                {% endfor %}
+            </div>
+        </section>
+
+        <section class="form-section">
+            <div class="section-heading">
+                <h2>4. Work Experience</h2>
+                <button class="btn btn-small" type="button" data-add data-template="experience-template" data-list="experience-list" data-prefix="experience">+ Add experience</button>
+            </div>
+            <div id="experience-list" class="repeat-list">
+                {% for item in profile.experience %}
+                <div class="repeat-item" data-prefix="experience">
+                    {{ repeat_input('experience', loop.index0, 'job_title', 'Job title', item.job_title, '') }}
+                    {{ repeat_input('experience', loop.index0, 'company', 'Company', item.company, '') }}
+                    {{ repeat_input('experience', loop.index0, 'duration', 'Duration', item.duration, '') }}
+                    {{ repeat_textarea('experience', loop.index0, 'responsibilities', 'Responsibilities', item.responsibilities|join('\n') if item.responsibilities is iterable and item.responsibilities is not string else item.responsibilities) }}
+                    <button class="remove-item" type="button">Remove</button>
+                </div>
+                {% endfor %}
+            </div>
+        </section>
+
+        <section class="form-section">
+            <div class="section-heading">
+                <h2>5. Projects</h2>
+                <button class="btn btn-small" type="button" data-add data-template="projects-template" data-list="projects-list" data-prefix="projects">+ Add project</button>
+            </div>
+            <div id="projects-list" class="repeat-list">
+                {% for item in profile.projects %}
+                <div class="repeat-item" data-prefix="projects">
+                    {{ repeat_input('projects', loop.index0, 'name', 'Project name', item.name, '') }}
+                    {{ repeat_input('projects', loop.index0, 'technologies', 'Technologies', item.technologies, '') }}
+                    {{ repeat_input('projects', loop.index0, 'link', 'Link', item.link, '') }}
+                    {{ repeat_textarea('projects', loop.index0, 'description', 'Description', item.description) }}
+                    <button class="remove-item" type="button">Remove</button>
+                </div>
+                {% endfor %}
+            </div>
+        </section>
+
+        <section class="form-section">
+            <div class="section-heading">
+                <h2>6. Certifications</h2>
+                <button class="btn btn-small" type="button" data-add data-template="certifications-template" data-list="certifications-list" data-prefix="certifications">+ Add certification</button>
+            </div>
+            <div id="certifications-list" class="repeat-list">
+                {% for item in profile.certifications %}
+                <div class="repeat-item" data-prefix="certifications">
+                    {{ repeat_input('certifications', loop.index0, 'name', 'Certification', item.name, '') }}
+                    {{ repeat_input('certifications', loop.index0, 'issuer', 'Issuer', item.issuer, '') }}
+                    {{ repeat_input('certifications', loop.index0, 'year', 'Year', item.year, '') }}
+                    <button class="remove-item" type="button">Remove</button>
+                </div>
+                {% endfor %}
+            </div>
+        </section>
+
+        <section class="form-section">
+            <div class="section-heading">
+                <h2>7. Internships</h2>
+                <button class="btn btn-small" type="button" data-add data-template="internships-template" data-list="internships-list" data-prefix="internships">+ Add internship</button>
+            </div>
+            <div id="internships-list" class="repeat-list">
+                {% for item in profile.internships %}
+                <div class="repeat-item" data-prefix="internships">
+                    {{ repeat_input('internships', loop.index0, 'role', 'Role', item.role, '') }}
+                    {{ repeat_input('internships', loop.index0, 'company', 'Company', item.company, '') }}
+                    {{ repeat_input('internships', loop.index0, 'duration', 'Duration', item.duration, '') }}
+                    {{ repeat_textarea('internships', loop.index0, 'description', 'Description', item.description) }}
+                    <button class="remove-item" type="button">Remove</button>
+                </div>
+                {% endfor %}
+            </div>
+        </section>
+
+        <section class="form-section">
+            <div class="section-heading">
+                <h2>8. Achievements</h2>
+                <button class="btn btn-small" type="button" data-add data-template="achievements-template" data-list="achievements-list" data-prefix="achievements">+ Add achievement</button>
+            </div>
+            <div id="achievements-list" class="repeat-list">
+                {% for item in profile.achievements %}
+                <div class="repeat-item" data-prefix="achievements">
+                    {{ repeat_input('achievements', loop.index0, 'title', 'Achievement', item.title, '') }}
+                    {{ repeat_textarea('achievements', loop.index0, 'description', 'Details', item.description) }}
+                    <button class="remove-item" type="button">Remove</button>
+                </div>
+                {% endfor %}
+            </div>
+        </section>
+
+        <section class="form-section">
+            <h2>Additional Information</h2>
+            <div class="form-grid">
+                <div class="form-field form-field-wide">
+                    <label for="languages_known">Languages known (comma separated)</label>
+                    <input id="languages_known" name="languages_known" value="{{ profile.additional.languages_known|join(', ') }}">
+                </div>
+                <div class="form-field form-field-wide">
+                    <label for="career_interests">Career interests (comma separated)</label>
+                    <input id="career_interests" name="career_interests" value="{{ profile.additional.career_interests|join(', ') }}">
+                </div>
+                <div class="form-field form-field-wide">
+                    <label for="highest_qualification">Highest qualification</label>
+                    <input id="highest_qualification" name="highest_qualification" value="{{ profile.highest_qualification or '' }}">
+                </div>
+            </div>
+        </section>
+
+        <label class="checkbox-line">
+            <input type="checkbox" name="consent">
+            <span>I have verified the information above and consent to generating the final DEET-compatible profile.</span>
+        </label>
+
+        <button class="btn btn-primary btn-wide" type="submit">Validate and Continue</button>
+    </form>
+
+    <div class="mapping-panel">
+        <h3>DEET field mapping</h3>
+        <p><strong>Missing mandatory:</strong> {{ mapping.missing_mandatory|join(', ') or 'None' }}</p>
+        <p><strong>Missing optional:</strong> {{ mapping.missing_optional|join(', ') or 'None' }}</p>
+        <p class="muted">Password, OTP, date of birth, gender and social category must be entered only on the official portal.</p>
+    </div>
+</section>
+
+<template id="education-template">
+    <div class="repeat-item" data-prefix="education">
+        {{ repeat_input('education', '__INDEX__', 'qualification', 'Qualification', '', '') }}
+        {{ repeat_input('education', '__INDEX__', 'specialization', 'Specialization', '', '') }}
+        {{ repeat_input('education', '__INDEX__', 'institution', 'College / University', '', '') }}
+        {{ repeat_input('education', '__INDEX__', 'graduation_year', 'Graduation year', '', '') }}
+        {{ repeat_input('education', '__INDEX__', 'percentage_or_cgpa', 'Percentage / CGPA', '', '') }}
+        <button class="remove-item" type="button">Remove</button>
+    </div>
+</template>
+
+<template id="skills-template">
+    <div class="repeat-item compact-item" data-prefix="skills">
+        <input name="skills-__INDEX__-name" value="" placeholder="Skill name">
+        <select name="skills-__INDEX__-category">
+            {% for category in skill_categories + ['Other'] %}<option value="{{ category }}">{{ category }}</option>{% endfor %}
+        </select>
+        <button class="remove-item" type="button">Remove</button>
+    </div>
+</template>
+
+<template id="experience-template">
+    <div class="repeat-item" data-prefix="experience">
+        {{ repeat_input('experience', '__INDEX__', 'job_title', 'Job title', '', '') }}
+        {{ repeat_input('experience', '__INDEX__', 'company', 'Company', '', '') }}
+        {{ repeat_input('experience', '__INDEX__', 'duration', 'Duration', '', '') }}
+        {{ repeat_textarea('experience', '__INDEX__', 'responsibilities', 'Responsibilities', '') }}
+        <button class="remove-item" type="button">Remove</button>
+    </div>
+</template>
+
+<template id="projects-template">
+    <div class="repeat-item" data-prefix="projects">
+        {{ repeat_input('projects', '__INDEX__', 'name', 'Project name', '', '') }}
+        {{ repeat_input('projects', '__INDEX__', 'technologies', 'Technologies', '', '') }}
+        {{ repeat_input('projects', '__INDEX__', 'link', 'Link', '', '') }}
+        {{ repeat_textarea('projects', '__INDEX__', 'description', 'Description', '') }}
+        <button class="remove-item" type="button">Remove</button>
+    </div>
+</template>
+
+<template id="certifications-template">
+    <div class="repeat-item" data-prefix="certifications">
+        {{ repeat_input('certifications', '__INDEX__', 'name', 'Certification', '', '') }}
+        {{ repeat_input('certifications', '__INDEX__', 'issuer', 'Issuer', '', '') }}
+        {{ repeat_input('certifications', '__INDEX__', 'year', 'Year', '', '') }}
+        <button class="remove-item" type="button">Remove</button>
+    </div>
+</template>
+
+<template id="internships-template">
+    <div class="repeat-item" data-prefix="internships">
+        {{ repeat_input('internships', '__INDEX__', 'role', 'Role', '', '') }}
+        {{ repeat_input('internships', '__INDEX__', 'company', 'Company', '', '') }}
+        {{ repeat_input('internships', '__INDEX__', 'duration', 'Duration', '', '') }}
+        {{ repeat_textarea('internships', '__INDEX__', 'description', 'Description', '') }}
+        <button class="remove-item" type="button">Remove</button>
+    </div>
+</template>
+
+<template id="achievements-template">
+    <div class="repeat-item" data-prefix="achievements">
+        {{ repeat_input('achievements', '__INDEX__', 'title', 'Achievement', '', '') }}
+        {{ repeat_textarea('achievements', '__INDEX__', 'description', 'Details', '') }}
+        <button class="remove-item" type="button">Remove</button>
+    </div>
+</template>
+{% endblock %}

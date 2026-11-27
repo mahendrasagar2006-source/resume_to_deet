@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}Resume-to-DEET Instant Registration{% endblock %}
+{% block content %}
+<section class="hero">
+    <div class="hero-copy">
+        <span class="eyebrow">Fast. Accurate. Verified by you.</span>
+        <h1>Turn your resume into a DEET-ready profile in seconds.</h1>
+        <p class="lead">
+            Upload a PDF, DOCX or image resume. The system extracts text, applies OCR when needed,
+            uses a Hugging Face Transformer with custom resume rules, and prepares an editable profile for your review.
+        </p>
+        <div class="hero-actions">
+            <a class="btn btn-primary" href="{{ url_for('upload') }}">Start Registration</a>
+            <a class="btn btn-secondary" href="#workflow">See How It Works</a>
+        </div>
+        <div class="status-chip">
+            <strong>NLP model:</strong> {{ model_status.model }}
+            {% if model_status.available %}<span class="pill ok">Dependencies ready</span>{% else %}<span class="pill warn">Install dependencies to enable Transformer NER</span>{% endif %}
+        </div>
+    </div>
+    <div class="hero-card">
+        <h3>What you get</h3>
+        <ul class="check-list">
+            <li>Automatic contact, education, skill and experience extraction</li>
+            <li>DEET-compatible field mapping</li>
+            <li>Editable preview with missing-field indicators</li>
+            <li>Downloadable verified JSON profile</li>
+        </ul>
+    </div>
+</section>
+
+<section id="workflow" class="section">
+    <h2>How it works</h2>
+    <div class="cards">
+        <article class="card"><span>1</span><h3>Upload</h3><p>PDF, DOCX, PNG, JPG or JPEG with strict file validation.</p></article>
+        <article class="card"><span>2</span><h3>Read</h3><p>pdfplumber, python-docx and Tesseract OCR recover resume text.</p></article>
+        <article class="card"><span>3</span><h3>Extract</h3><p>Transformer NER, regex and custom rules build structured JSON.</p></article>
+        <article class="card"><span>4</span><h3>Verify</h3><p>You edit, validate and confirm before any continuation.</p></article>
+    </div>
+</section>
+
+<section class="section note">
+    <h2>Privacy and control</h2>
+    <p>Temporary resumes are deleted after processing. Sensitive registration fields such as password, OTP, date of birth, gender and social category are never generated. Persistence is opt-in and disabled by default.</p>
+</section>
+{% endblock %}
