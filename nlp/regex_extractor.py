@@ -2,12 +2,12 @@ import re
 
 
 EMAIL_RE = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
-PHONE_RE = re.compile(r"(?<!\d)(?:\+?91[\s\-]?)?([6-9]\d{9})(?!\d)")
+PHONE_RE = re.compile(r"(?<!\d)(?:\+?91[\s\-]?)?[6-9](?:[\s\-]?\d){9}(?!\d)")
 PINCODE_RE = re.compile(r"(?<!\d)[1-9]\d{5}(?!\d)")
 YEAR_RE = re.compile(r"\b(?:19|20)\d{2}\b")
 LINKEDIN_RE = re.compile(r"(?:https?://)?(?:www\.)?linkedin\.com/in/[A-Za-z0-9_-]+/?", re.I)
 GITHUB_RE = re.compile(r"(?:https?://)?(?:www\.)?github\.com/[A-Za-z0-9_-]+/?", re.I)
-URL_RE = re.compile(r"https?://[^\s<>)\]}],;]+", re.I)
+URL_RE = re.compile(r"https?://[^\s<>\"'()\[\]{}]+", re.I)
 DATE_RANGE_RE = re.compile(
     r"(?P<start>(?:[A-Z][a-z]{2}\s+(?:19|20)\d{2})|(?:19|20)\d{2})"
     r"\s*(?:-|–|—|to)\s*"
@@ -35,7 +35,10 @@ def find_emails(text: str) -> list:
 
 def find_phone(text: str) -> str:
     match = PHONE_RE.search(text or "")
-    return match.group(1) if match else ""
+    if not match:
+        return ""
+    digits = re.sub(r"\D", "", match.group(0))
+    return digits[-10:]
 
 
 def find_pincode(text: str) -> str:
@@ -51,7 +54,7 @@ def find_urls(text: str) -> dict:
     source = text or ""
     linkedin = LINKEDIN_RE.search(source)
     github = GITHUB_RE.search(source)
-    urls = unique(URL_RE.findall(source))
+    urls = unique([url.rstrip(".,;:") for url in URL_RE.findall(source)])
 
     portfolio = ""
     for url in urls:

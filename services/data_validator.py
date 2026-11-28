@@ -37,7 +37,9 @@ def validate_url(value: str, label: str) -> str:
 
 def validate_year(value: str) -> str:
     value = (value or "").strip()
-    if value and not re.fullmatch(r"(?:19|20)\d{2}", value):
+    if not value:
+        return ""
+    if not re.fullmatch(r"(?:19|20)\d{2}", value):
         return "Year must be a 4-digit value such as 2025."
     return ""
 

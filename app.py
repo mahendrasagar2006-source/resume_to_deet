@@ -1,5 +1,6 @@
 import io
 import json
+import re
 import threading
 import uuid
 from datetime import datetime, timezone
@@ -45,9 +46,17 @@ def _get_job(job_id: str) -> dict:
 
 def _process_job(job_id: str, file_path: Path) -> None:
     job = _get_job(job_id)
-    _set_job(job_id, status="processing", progress=25, message="Reading and cleaning resume text.")
+    _set_job(job_id, status="processing", progress=15, message="Reading and cleaning resume text.")
+
+    def update_progress(progress: int, message: str) -> None:
+        _set_job(job_id, progress=progress, message=message)
+
     try:
-        result = profile_service.process_resume_file(str(file_path), job.get("filename", "resume"))
+        result = profile_service.process_resume_file(
+            str(file_path),
+            job.get("filename", "resume"),
+            progress_callback=update_progress,
+        )
         _set_job(
             job_id,
             status="complete",
@@ -72,16 +81,20 @@ def _process_job(job_id: str, file_path: Path) -> None:
 
 
 def _parse_repeated(prefix: str, fields: list) -> list:
+    pattern = re.compile(
+        rf"^{re.escape(prefix)}-(\d+)-(?:{'|'.join(re.escape(field) for field in fields)})$"
+    )
+    indices = set()
+    for key in request.form:
+        match = pattern.match(key)
+        if match:
+            indices.add(int(match.group(1)))
+
     items = []
-    index = 0
-    while True:
-        keys = [f"{prefix}-{index}-{field}" for field in fields]
-        if not any(key in request.form for key in keys):
-            break
+    for index in sorted(indices):
         item = {field: request.form.get(f"{prefix}-{index}-{field}", "").strip() for field in fields}
         if any(item.values()):
             items.append(item)
-        index += 1
     return items
 
 
@@ -168,23 +181,43 @@ def index():
 @app.route("/upload", methods=["GET", "POST"])
 def upload():
     if request.method == "GET":
-        return render_template("upload.html", error=request.args.get("error", ""))
+        return render_template(
+            "upload.html",
+            error=request.args.get("error", ""),
+            persistence_enabled=config.ENABLE_PERSISTENCE,
+        )
 
     if "resume" not in request.files:
-        return render_template("upload.html", error="Please choose a resume file."), 400
+        return render_template(
+            "upload.html",
+            error="Please choose a resume file.",
+            persistence_enabled=config.ENABLE_PERSISTENCE,
+        ), 400
 
     uploaded = request.files["resume"]
     if not uploaded.filename:
-        return render_template("upload.html", error="Please choose a resume file."), 400
+        return render_template(
+            "upload.html",
+            error="Please choose a resume file.",
+            persistence_enabled=config.ENABLE_PERSISTENCE,
+        ), 400
 
     try:
         safe_name = upload_validator.validate_upload(uploaded)
     except ValueError as exc:
-        return render_template("upload.html", error=str(exc)), 400
+        return render_template(
+            "upload.html",
+            error=str(exc),
+            persistence_enabled=config.ENABLE_PERSISTENCE,
+        ), 400
 
     job_id = str(uuid.uuid4())
     file_path = config.UPLOAD_FOLDER / f"{job_id}_{safe_name}"
     uploaded.save(str(file_path))
+
+    session.pop("final_profile", None)
+    session.pop("persisted", None)
+    session["storage_consent"] = config.ENABLE_PERSISTENCE and request.form.get("consent") == "on"
 
     _set_job(
         job_id,
@@ -230,6 +263,8 @@ def preview():
         return redirect(url_for("upload", error="Complete a resume extraction first."))
     result = job["result"]
     session["job_id"] = job_id
+    session.pop("final_profile", None)
+    session.pop("persisted", None)
 
     if request.method == "GET":
         return render_template(
@@ -248,25 +283,28 @@ def preview():
     base_profile = result["profile"]
     profile = _profile_from_form(base_profile)
     errors = data_validator.validate_profile(profile)
-    if errors:
-            return render_template(
-                "preview.html",
-                profile=_preview_profile(profile),
-                skill_categories=list(SKILL_CATEGORIES),
-                text_length=result.get("text_length", 0),
-                extraction_method=result.get("extraction_method", "unknown"),
-                meta=result["extraction_meta"],
-                mapping=deet_mapper.map_to_deet(profile),
-                warnings=result["warnings"],
-                errors=errors,
-                statuses=result["extraction_meta"]["field_status"],
-            ), 400
+    consent = request.form.get("consent") == "on"
+    if not consent:
+        errors.append("Please confirm that you verified the information above.")
 
+    if errors:
+        return render_template(
+            "preview.html",
+            profile=_preview_profile(profile),
+            skill_categories=list(SKILL_CATEGORIES),
+            text_length=result.get("text_length", 0),
+            extraction_method=result.get("extraction_method", "unknown"),
+            meta=result["extraction_meta"],
+            mapping=deet_mapper.map_to_deet(profile),
+            warnings=result["warnings"],
+            errors=errors,
+            statuses=result["extraction_meta"]["field_status"],
+        ), 400
 
     final_profile = profile_service.finalize_profile(profile)
     persisted = profile_service.persist_if_allowed(
         final_profile,
-        request.form.get("consent") == "on",
+        consent or session.get("storage_consent", False),
     )
     session["final_profile"] = final_profile
     session["persisted"] = persisted
@@ -283,6 +321,7 @@ def confirmation():
         final_profile=final_profile,
         portal_url=config.DEET_PORTAL_URL,
         persisted=session.get("persisted", False),
+        persistence_enabled=config.ENABLE_PERSISTENCE,
     )
 
 
@@ -308,7 +347,11 @@ def reset():
 
 @app.errorhandler(413)
 def file_too_large(_error):
-    return render_template("upload.html", error="The uploaded file is too large."), 413
+    return render_template(
+        "upload.html",
+        error="The uploaded file is too large.",
+        persistence_enabled=config.ENABLE_PERSISTENCE,
+    ), 413
 
 
 if __name__ == "__main__":

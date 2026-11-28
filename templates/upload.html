@@ -23,8 +23,11 @@
         </label>
 
         <label class="checkbox-line">
-            <input type="checkbox" name="consent">
-            <span>Save my verified profile in the local database for this demo (optional, disabled by default).</span>
+            <input type="checkbox" name="consent" {% if not persistence_enabled %}disabled{% endif %}>
+            <span>
+                Save my verified profile in the local database for this demo (optional).
+                {% if not persistence_enabled %}Local saving is currently disabled in this demo.{% endif %}
+            </span>
         </label>
 
         <button class="btn btn-primary btn-wide" type="submit">Extract and Continue</button>

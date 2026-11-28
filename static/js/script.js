@@ -94,6 +94,7 @@ document.addEventListener("DOMContentLoaded", function () {
                 );
             });
             list.appendChild(fragment);
+            reindexList(list, prefix);
             const added = list.lastElementChild;
             if (added) {
                 const input = added.querySelector("input, select, textarea");
@@ -105,7 +106,7 @@ document.addEventListener("DOMContentLoaded", function () {
     });
 
     document.addEventListener("click", function (event) {
-        const removeButton = event.target.closest(".remove-item");
+        const removeButton = event.target instanceof Element ? event.target.closest(".remove-item") : null;
         if (!removeButton) {
             return;
         }
@@ -124,6 +125,8 @@ document.addEventListener("DOMContentLoaded", function () {
     const processingPage = document.getElementById("processing-page");
     if (processingPage) {
         const jobId = processingPage.dataset.jobId;
+        const apiUrl = processingPage.dataset.apiUrl || "/api/job/" + encodeURIComponent(jobId);
+        const previewUrl = processingPage.dataset.previewUrl || "/preview?job_id=" + encodeURIComponent(jobId);
         const progressBar = document.getElementById("progress-bar");
         const progress = processingPage.querySelector(".progress");
         const message = document.getElementById("processing-message");
@@ -151,7 +154,7 @@ document.addEventListener("DOMContentLoaded", function () {
             }
             if (data.status === "complete" && !finished) {
                 finished = true;
-                window.location.href = "/preview?job_id=" + encodeURIComponent(jobId);
+                window.location.href = previewUrl;
             }
         }
 
@@ -159,10 +162,13 @@ document.addEventListener("DOMContentLoaded", function () {
             if (finished || !jobId) {
                 return;
             }
-            fetch("/api/job/" + encodeURIComponent(jobId), { cache: "no-store" })
+            fetch(apiUrl, { cache: "no-store" })
                 .then(function (response) {
+                    if (response.status === 404) {
+                        throw new Error("Job not found.");
+                    }
                     if (!response.ok) {
-                        throw new Error("Job status unavailable");
+                        throw new Error("Job status unavailable.");
                     }
                     return response.json();
                 })
@@ -172,8 +178,16 @@ document.addEventListener("DOMContentLoaded", function () {
                         window.setTimeout(poll, 700);
                     }
                 })
-                .catch(function () {
-                    window.setTimeout(poll, 1500);
+                .catch(function (error) {
+                    if (errorBox) {
+                        errorBox.textContent = error.message === "Job not found."
+                            ? "This processing session was not found. Please upload the resume again."
+                            : "Unable to check processing status. Retrying...";
+                        errorBox.classList.remove("hidden");
+                    }
+                    if (error.message !== "Job not found.") {
+                        window.setTimeout(poll, 1500);
+                    }
                 });
         }
 

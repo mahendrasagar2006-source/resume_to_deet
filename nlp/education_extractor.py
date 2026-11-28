@@ -39,7 +39,7 @@ KNOWN_SPECIALIZATIONS = [
     "Arts",
 ]
 
-COLLEGE_HINT_RE = re.compile(r"\b(college|university|institute|school|academy)\b", re.I)
+COLLEGE_HINT_RE = re.compile(r"\b(college|university|institute|school|academy|board)\b", re.I)
 SPECIALIZATION_RE = re.compile(
     r"\b(?:in|branch(?:\s*:)?|speciali[sz]ation(?:\s*:)?)\s+([A-Za-z][A-Za-z &/.\-]{2,60})",
     re.I,

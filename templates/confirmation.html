@@ -8,8 +8,10 @@
 
     {% if persisted %}
     <div class="alert alert-success">Your verified profile was saved locally because you opted in.</div>
+    {% elif not persistence_enabled %}
+    <div class="alert alert-info">Local database saving is disabled in this demo, so your profile was not stored.</div>
     {% else %}
-    <div class="alert alert-info">Your verified profile was not saved to the database.</div>
+    <div class="alert alert-info">Your verified profile was not saved because you did not opt in.</div>
     {% endif %}
 
     <div class="confirmation-grid">

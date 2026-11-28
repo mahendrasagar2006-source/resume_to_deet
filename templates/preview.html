@@ -59,7 +59,7 @@
         <span><strong>Missing mandatory:</strong> {{ mapping.missing_mandatory|length }}</span>
     </div>
 
-    <form id="preview-form" method="post" action="{{ url_for('preview') }}">
+    <form id="preview-form" method="post" action="{{ url_for('preview', job_id=request.args.get('job_id', '')) }}">
         <section class="form-section">
             <h2>1. Personal Details</h2>
             <div class="form-grid">
@@ -233,8 +233,8 @@
         </section>
 
         <label class="checkbox-line">
-            <input type="checkbox" name="consent">
-            <span>I have verified the information above and consent to generating the final DEET-compatible profile.</span>
+            <input type="checkbox" name="consent" required>
+            <span>I have verified the information above and consent to generating the final DEET-compatible profile. (Required)</span>
         </label>
 
         <button class="btn btn-primary btn-wide" type="submit">Validate and Continue</button>

@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Processing Resume{% endblock %}
 {% block content %}
-<section id="processing-page" class="panel processing" data-job-id="{{ job_id }}">
+<section id="processing-page" class="panel processing" data-job-id="{{ job_id }}" data-api-url="{{ url_for('api_job', job_id=job_id) }}" data-preview-url="{{ url_for('preview', job_id=job_id) }}">
     <span class="eyebrow">Step 2 of 3</span>
     <h1>Processing your resume</h1>
     <p id="processing-message">{{ job.message }}</p>

@@ -10,10 +10,18 @@ def profile_model_status() -> dict:
     return transformer_model.model_status()
 
 
-def process_resume_file(path: str, original_filename: str) -> dict:
+def process_resume_file(path: str, original_filename: str, progress_callback=None) -> dict:
+    if progress_callback:
+        progress_callback(35, "Reading and cleaning resume text.")
+
     extraction = extract_text_from_file(path)
+    if progress_callback:
+        progress_callback(60, "Extracting structured profile fields.")
+
     parsed = parse_resume_text(extraction["text"])
     profile = parsed["profile"]
+    if progress_callback:
+        progress_callback(85, "Mapping fields to the DEET profile.")
 
     return {
         "original_filename": original_filename,

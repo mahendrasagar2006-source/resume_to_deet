@@ -21,7 +21,7 @@ SECTION_PATTERNS = {
     "achievements": r"(?:achievements?|awards?)",
     "languages": r"languages(?:\s+known)?",
     "career": r"career\s+(?:interests|objective|goals)|interests|objective",
-    "summary": r"summary|profile|about\s+me",
+    "summary": r"(?:professional\s+)?summary|profile|about\s+me",
 }
 
 INDIAN_STATES = [
@@ -86,7 +86,7 @@ def _extract_name(text: str, sections: dict, persons: list, uncertain: set) -> s
         words = line.split()
         if 2 <= len(words) <= 4 and all(re.fullmatch(r"[A-Za-z.']+", word) for word in words):
             uncertain.add("personal_details.full_name")
-            return line
+            return line.title() if line.isupper() else line
     return ""
 
 
@@ -113,21 +113,46 @@ def _extract_address(text: str, sections: dict, locations: list, pincode: str, u
 def _extract_city_state(text: str, locations: list) -> tuple:
     city = ""
     state = ""
-    lowered = (text or "").lower()
-    for name in INDIAN_STATES:
-        if re.search(rf"\b{re.escape(name.lower())}\b", lowered):
-            state = name
+    state_names = {name.lower(): name for name in INDIAN_STATES}
+
+    for raw_line in (text or "").splitlines()[:25]:
+        line = _clean_line(raw_line)
+        parts = [part.strip() for part in re.split(r"[,|]", line) if part.strip()]
+        for part in parts:
+            matched_state = state_names.get(part.lower())
+            if matched_state:
+                state = matched_state
+                break
+        if not state:
+            continue
+        for part in parts:
+            lowered = part.lower()
+            if lowered in state_names or re.search(r"\d|@|http|board|university|college|road|street", lowered):
+                continue
+            if re.fullmatch(r"[A-Za-z][A-Za-z .'\-]*", part):
+                city = part
+                break
+        if city:
             break
+
     if not state:
-        for location in locations:
-            if location.strip().lower() in [name.lower() for name in INDIAN_STATES]:
-                state = location.strip()
+        lowered = (text or "").lower()
+        for name in INDIAN_STATES:
+            if re.search(rf"\b{re.escape(name.lower())}\b", lowered):
+                state = name
                 break
 
-    for location in locations:
-        if location.strip() and location.strip().lower() != state.lower() and not re.search(r"\d", location):
-            city = location.strip()
-            break
+    if not state:
+        for location in locations:
+            if location.strip().lower() in state_names:
+                state = state_names[location.strip().lower()]
+                break
+
+    if not city:
+        for location in locations:
+            if location.strip() and location.strip().lower() != state.lower() and not re.search(r"\d", location):
+                city = location.strip()
+                break
     return city, state
 
 
@@ -157,9 +182,11 @@ def _extract_projects(source: str) -> list:
             continue
         url_match = regex_extractor.URL_RE.search(line)
         if url_match:
-            current["link"] = url_match.group(0)
+            current["link"] = url_match.group(0).rstrip(".,;:")
         elif re.search(r"\b(technologies|tech stack|tools)\b", line, re.I):
             current["technologies"] = re.sub(r"^.*?[:\-]\s*", "", line).strip()
+        elif len(skill_extractor.extract_skills(line, line)) >= 2:
+            current["technologies"] = line
         elif current["description"]:
             current["description"] += " " + line
         else:
@@ -176,13 +203,23 @@ def _extract_certifications(source: str, locations: list) -> list:
         if not line:
             continue
         years = regex_extractor.find_years(line)
+        parts = [part.strip() for part in line.split(",") if part.strip()]
         issuer = ""
         issuer_match = re.search(r"\b(?:by|from|issued by)\s+([A-Za-z][A-Za-z0-9 &.\-]{2,60})", line, re.I)
         if issuer_match:
             issuer = issuer_match.group(1).strip()
+        elif len(parts) > 1:
+            issuer = next(
+                (part for part in reversed(parts[:-1]) if not regex_extractor.YEAR_RE.fullmatch(part)),
+                "",
+            )
         elif locations:
             issuer = locations[0]
-        name = re.split(r"\b(?:by|from|issued by)\b", line, flags=re.I)[0].strip(" :-")
+
+        if issuer_match or len(parts) == 1:
+            name = re.split(r"\b(?:by|from|issued by)\b", line, flags=re.I)[0].strip(" :-")
+        else:
+            name = parts[0]
         name = regex_extractor.YEAR_RE.sub("", name).strip(" :-")
         certifications.append(
             {
