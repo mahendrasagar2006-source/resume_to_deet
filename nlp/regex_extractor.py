@@ -8,10 +8,18 @@ YEAR_RE = re.compile(r"\b(?:19|20)\d{2}\b")
 LINKEDIN_RE = re.compile(r"(?:https?://)?(?:www\.)?linkedin\.com/in/[A-Za-z0-9_-]+/?", re.I)
 GITHUB_RE = re.compile(r"(?:https?://)?(?:www\.)?github\.com/[A-Za-z0-9_-]+/?", re.I)
 URL_RE = re.compile(r"https?://[^\s<>\"'()\[\]{}]+", re.I)
+MONTH_RE = (
+    r"(?:jan(?:uary)?\.?|feb(?:ruary)?\.?|mar(?:ch)?\.?|apr(?:il)?\.?|may\.?"
+    r"|jun(?:e)?\.?|jul(?:y)?\.?|aug(?:ust)?\.?|sep(?:t(?:ember)?)?\.?"
+    r"|oct(?:ober)?\.?|nov(?:ember)?\.?|dec(?:ember)?\.?)"
+)
+DATE_VALUE_RE = (
+    rf"(?:{MONTH_RE}\s*,?\s*(?:19|20)\d{{2}}|(?:19|20)\d{{2}}"
+    rf"|(?:0?[1-9]|1[0-2])[/-](?:19|20)?\d{{2}})"
+)
 DATE_RANGE_RE = re.compile(
-    r"(?P<start>(?:[A-Z][a-z]{2}\s+(?:19|20)\d{2})|(?:19|20)\d{2})"
-    r"\s*(?:-|–|—|to)\s*"
-    r"(?P<end>present|current|(?:[A-Z][a-z]{2}\s+(?:19|20)\d{2})|(?:19|20)\d{2})",
+    rf"(?P<start>{DATE_VALUE_RE})\s*(?:-|–|—|\bto\b|\bthrough\b)\s*"
+    rf"(?P<end>present|current|{DATE_VALUE_RE})",
     re.I,
 )
 PERCENTAGE_RE = re.compile(r"\b(\d{2,3}(?:\.\d{1,2})?)\s*%", re.I)
@@ -33,12 +41,31 @@ def find_emails(text: str) -> list:
     return unique(EMAIL_RE.findall(text or ""))
 
 
+def find_phones(text: str) -> list:
+    values = []
+    for match in PHONE_RE.finditer(text or ""):
+        digits = re.sub(r"\D", "", match.group(0))
+        values.append(digits[-10:])
+    return unique(values)
+
+
 def find_phone(text: str) -> str:
-    match = PHONE_RE.search(text or "")
-    if not match:
+    phones = find_phones(text)
+    return phones[0] if phones else ""
+
+
+def find_preferred_phone(text: str) -> str:
+    phones = find_phones(text)
+    if not phones:
         return ""
-    digits = re.sub(r"\D", "", match.group(0))
-    return digits[-10:]
+    for line in (text or "").splitlines():
+        if not re.search(r"\b(mobile|phone|contact|cell|whatsapp)\b", line, re.I):
+            continue
+        digits = re.sub(r"\D", "", line)
+        for phone in phones:
+            if phone in digits:
+                return phone
+    return phones[0]
 
 
 def find_pincode(text: str) -> str:

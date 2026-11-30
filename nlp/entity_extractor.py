@@ -11,43 +11,77 @@ from nlp import (
 
 
 SECTION_PATTERNS = {
-    "personal": r"(?:personal\s+(?:details|information)|contact(?:\s+(?:details|information))?|address)",
-    "education": r"(?:education(?:al)?(?:\s+qualifications?)?|academic(?:\s+qualifications?)?)",
-    "skills": r"(?:technical\s+skills|skills|competencies|technologies)",
-    "experience": r"(?:(?:work|professional|employment)\s+experience|experience|career\s+history)",
-    "projects": r"projects?",
-    "certifications": r"(?:certificates?|certifications?)",
+    "personal": r"(?:personal(?:\s+(?:details|information|profile))?|contact(?:\s+(?:details|information))?|address)",
+    "education": r"(?:education(?:al)?(?:\s+(?:qualifications?|details?|background))?|academic(?:\s+(?:qualifications?|details?|background))?)",
+    "skills": r"(?:(?:technical|core|key|computer)?\s*skills|(?:technical\s+)?competenc(?:y|ies)|technologies|tech\s+stack)",
+    "experience": r"(?:(?:work|professional|employment|relevant)\s+experience|work\s+history|employment\s+history|experience|career\s+history)",
+    "projects": r"(?:(?:personal|academic)?\s*projects?)",
+    "certifications": r"(?:certificates?|certifications?|licenses?(?:\s*(?:&|and)\s*certificates?)?)",
     "internships": r"internships?",
-    "achievements": r"(?:achievements?|awards?)",
+    "achievements": r"(?:achievements?|awards?(?:\s*(?:&|and)\s*achievements?)?)",
     "languages": r"languages(?:\s+known)?",
     "career": r"career\s+(?:interests|objective|goals)|interests|objective",
-    "summary": r"(?:professional\s+)?summary|profile|about\s+me",
+    "summary": r"(?:(?:professional|career)\s+)?summary|profile|about\s+me",
 }
+
+SECTION_REGEXES = [(key, re.compile(pattern, re.I)) for key, pattern in SECTION_PATTERNS.items()]
 
 INDIAN_STATES = [
     "Andhra Pradesh", "Arunachal Pradesh", "Assam", "Bihar", "Chhattisgarh", "Delhi",
     "Goa", "Gujarat", "Haryana", "Himachal Pradesh", "Jharkhand", "Karnataka", "Kerala",
     "Madhya Pradesh", "Maharashtra", "Odisha", "Punjab", "Rajasthan", "Tamil Nadu",
-    "Telangana", "Uttar Pradesh", "Uttarakhand", "West Bengal",
+    "Telangana", "Uttar Pradesh", "Uttarakhand", "West Bengal", "Puducherry",
+    "Jammu and Kashmir", "Ladakh", "Chandigarh",
 ]
+
+STATE_ALIASES = {
+    "ts": "Telangana", "ap": "Andhra Pradesh", "mh": "Maharashtra", "ka": "Karnataka",
+    "tn": "Tamil Nadu", "up": "Uttar Pradesh", "uk": "Uttarakhand", "dl": "Delhi",
+    "pb": "Punjab", "gj": "Gujarat", "wb": "West Bengal", "br": "Bihar", "or": "Odisha",
+    "pondicherry": "Puducherry", "j&k": "Jammu and Kashmir", "j and k": "Jammu and Kashmir",
+}
+
+STATE_NAMES = {name.lower(): name for name in INDIAN_STATES}
+STATE_NAMES.update(STATE_ALIASES)
+STATE_LOOKUP_RE = re.compile(
+    r"\b(?:" + "|".join(re.escape(name) for name in sorted(STATE_NAMES, key=len, reverse=True)) + r")\b",
+    re.I,
+)
+
+
+def _normalize_heading(line: str) -> str:
+    value = re.sub(r"[*_`~#>]", "", line or "")
+    value = re.sub(r"^[\s•\-–—]+", "", value)
+    value = re.sub(r"^(?:\d+[.)]?\s*)", "", value)
+    value = re.sub(r"\s+", " ", value).strip(" \t:-–—")
+    return value.lower()
+
+
+def _match_heading(line: str) -> tuple:
+    normalized = _normalize_heading(line)
+    if not 2 <= len(normalized) <= 80:
+        return None, ""
+    for key, pattern in SECTION_REGEXES:
+        if pattern.fullmatch(normalized):
+            return key, ""
+        match = pattern.match(normalized)
+        if match:
+            remainder = normalized[match.end():].strip(" \t:-–—")
+            if remainder:
+                return key, remainder
+    return None, ""
 
 
 def detect_sections(text: str) -> dict:
     buckets = {key: [] for key in SECTION_PATTERNS}
-    buckets["summary"] = []
     current = "summary"
 
     for line in (text or "").splitlines():
-        stripped = line.strip().strip(":-•").strip()
-        normalized = re.sub(r"\s+", " ", stripped.lower())
-        matched = None
-        if 2 <= len(normalized) <= 60:
-            for key, pattern in SECTION_PATTERNS.items():
-                if re.fullmatch(pattern, normalized):
-                    matched = key
-                    break
-        if matched:
-            current = matched
+        heading, remainder = _match_heading(line)
+        if heading:
+            current = heading
+            if remainder:
+                buckets[current].append(remainder)
             continue
         buckets.setdefault(current, []).append(line)
 
@@ -56,6 +90,10 @@ def detect_sections(text: str) -> dict:
 
 def _clean_line(line: str) -> str:
     return re.sub(r"^[\s•\-*–—]+", "", line or "").strip()
+
+
+def _contact_source(text: str, sections: dict) -> str:
+    return sections.get("personal") or "\n".join((text or "").splitlines()[:18])
 
 
 def _entities_by_label(entities: list, labels: set, threshold: float) -> list:
@@ -73,18 +111,22 @@ def _extract_name(text: str, sections: dict, persons: list, uncertain: set) -> s
     top_text = "\n".join(top_lines)
 
     for candidate in persons:
-        if candidate.lower() in top_text.lower() and 2 <= len(candidate.split()) <= 5:
+        if candidate.lower() in top_text.lower() and 2 <= len(candidate.split()) <= 6:
             if not re.search(r"[@\d]", candidate):
                 return candidate
 
     for raw_line in top_lines:
         line = _clean_line(raw_line)
-        if len(line) > 60 or re.search(r"[@\d:/]", line):
+        if len(line) > 70 or re.search(r"[@\d:/|]", line):
             continue
-        if re.search(r"resume|curriculum|vitae|profile|summary|objective", line, re.I):
+        if re.search(
+            r"resume|curriculum|vitae|profile|summary|objective|contact|email|mobile|phone",
+            line,
+            re.I,
+        ):
             continue
         words = line.split()
-        if 2 <= len(words) <= 4 and all(re.fullmatch(r"[A-Za-z.']+", word) for word in words):
+        if 2 <= len(words) <= 6 and all(re.fullmatch(r"[A-Za-z][A-Za-z.'\-]*", word) for word in words):
             uncertain.add("personal_details.full_name")
             return line.title() if line.isupper() else line
     return ""
@@ -110,55 +152,105 @@ def _extract_address(text: str, sections: dict, locations: list, pincode: str, u
     return ""
 
 
-def _extract_city_state(text: str, locations: list) -> tuple:
-    city = ""
-    state = ""
-    state_names = {name.lower(): name for name in INDIAN_STATES}
+def _state_from_line(line: str) -> str:
+    match = STATE_LOOKUP_RE.search(line or "")
+    if not match:
+        return ""
+    return STATE_NAMES.get(match.group(0).lower(), match.group(0).title())
 
-    for raw_line in (text or "").splitlines()[:25]:
+
+def _city_from_line(line: str, state: str) -> str:
+    parts = [part.strip() for part in re.split(r"[,|/]", line) if part.strip()]
+    for part in parts:
+        cleaned = STATE_LOOKUP_RE.sub("", part).strip(" \t-–—")
+        lowered = cleaned.lower()
+        if not cleaned or lowered in STATE_NAMES:
+            continue
+        if re.search(r"\d|@|http|board|university|college|institute|road|street|nagar|colony", lowered):
+            continue
+        if re.fullmatch(r"[A-Za-z][A-Za-z .'\-]*", cleaned):
+            return cleaned
+    return ""
+
+
+def _extract_city_state(text: str, locations: list, uncertain: set = None) -> tuple:
+    uncertain = uncertain if uncertain is not None else set()
+    lines = [line for line in (text or "").splitlines()[:25] if _clean_line(line)]
+
+    for raw_line in lines:
         line = _clean_line(raw_line)
-        parts = [part.strip() for part in re.split(r"[,|]", line) if part.strip()]
-        for part in parts:
-            matched_state = state_names.get(part.lower())
-            if matched_state:
-                state = matched_state
-                break
+        state = _state_from_line(line)
         if not state:
             continue
-        for part in parts:
-            lowered = part.lower()
-            if lowered in state_names or re.search(r"\d|@|http|board|university|college|road|street", lowered):
-                continue
-            if re.fullmatch(r"[A-Za-z][A-Za-z .'\-]*", part):
-                city = part
-                break
+        city = _city_from_line(line, state)
+        if not city:
+            pattern = rf"\b([A-Z][A-Za-z .'\-]{{1,30}}?)\s*[,|]?\s*(?:{re.escape(state)}|{STATE_LOOKUP_RE.pattern})\b"
+            match = re.search(pattern, line, re.I)
+            if match:
+                city = match.group(1).strip(" \t,|-")
         if city:
-            break
+            return city, state
+        return "", state
 
-    if not state:
-        lowered = (text or "").lower()
-        for name in INDIAN_STATES:
-            if re.search(rf"\b{re.escape(name.lower())}\b", lowered):
-                state = name
-                break
+    match = STATE_LOOKUP_RE.search(text or "", re.I)
+    if match:
+        state = STATE_NAMES.get(match.group(0).lower(), match.group(0).title())
+        uncertain.add("personal_details.state")
+        city_match = re.search(
+            rf"\b([A-Z][A-Za-z .'\-]{{1,30}}?)\s*[,|/]\s*{re.escape(match.group(0))}\b",
+            text or "",
+            re.I,
+        )
+        if city_match:
+            city = city_match.group(1).strip(" \t,|-")
+            uncertain.add("personal_details.city")
+        return city, state
 
-    if not state:
-        for location in locations:
-            if location.strip().lower() in state_names:
-                state = state_names[location.strip().lower()]
-                break
+    for location in locations:
+        lowered = location.strip().lower()
+        if lowered in STATE_NAMES:
+            uncertain.add("personal_details.state")
+            return "", STATE_NAMES[lowered]
 
-    if not city:
-        for location in locations:
-            if location.strip() and location.strip().lower() != state.lower() and not re.search(r"\d", location):
-                city = location.strip()
-                break
-    return city, state
+    for location in locations:
+        location = location.strip()
+        if location and not re.search(r"\d", location):
+            uncertain.add("personal_details.city")
+            return location, ""
+    return "", ""
+
+
+def _looks_like_technologies(line: str) -> bool:
+    value = (line or "").strip()
+    if re.search(r"\b(technologies|tech stack|tools|skills used)\b", value, re.I):
+        return True
+    if re.search(r"[.!?]$", value):
+        return False
+    if re.search(
+        r"^(built|developed|deployed|created|implemented|designed|worked|used|using|integrated|automated|managed|led|tested|analyzed|responsible|provided|delivered)\b",
+        value,
+        re.I,
+    ):
+        return False
+    skills = skill_extractor.extract_skills(value, value)
+    if len(skills) >= 2:
+        return True
+    return "," in value and len(skills) >= 1 and len(value.split(",")) >= 2
+
+
+def _looks_like_project_title(line: str) -> bool:
+    value = (line or "").strip()
+    if not value or len(value) > 90 or regex_extractor.URL_RE.search(value):
+        return False
+    if _looks_like_technologies(value) or re.search(r"[.!?]$", value):
+        return False
+    return len(value.split()) <= 10
 
 
 def _extract_projects(source: str) -> list:
     projects = []
     current = None
+    pending_blank = False
 
     def finalize():
         nonlocal current
@@ -169,34 +261,44 @@ def _extract_projects(source: str) -> list:
     for raw_line in (source or "").splitlines():
         line = _clean_line(raw_line)
         if not line:
-            finalize()
+            pending_blank = True
             continue
-        is_new = bool(re.match(r"^[-*•]\s+", raw_line.strip())) or bool(re.search(r"\bproject\s*[:\-]\s*", line, re.I))
-        if is_new:
+
+        url_match = regex_extractor.URL_RE.search(line)
+        if url_match and current:
+            current["link"] = url_match.group(0).rstrip(".,;:")
+            pending_blank = False
+            continue
+
+        if _looks_like_technologies(line) and current:
+            current["technologies"] = re.sub(r"^.*?[:\-]\s*", "", line).strip()
+            pending_blank = False
+            continue
+
+        explicit = bool(re.search(r"\bproject\s*[:\-]\s*", line, re.I))
+        bulleted = bool(re.match(r"^[-*•–—]\s+", raw_line.strip()))
+        is_new = explicit or (bulleted and not _looks_like_technologies(line) and len(line) <= 100)
+        if current and pending_blank and not is_new and _looks_like_project_title(line):
+            is_new = True
+
+        if is_new or not current:
             finalize()
             value = re.sub(r"\bproject\s*[:\-]\s*", "", line, flags=re.I).strip()
             current = {"name": value, "description": "", "technologies": "", "link": ""}
+            pending_blank = False
             continue
-        if not current:
-            current = {"name": line, "description": "", "technologies": "", "link": ""}
-            continue
-        url_match = regex_extractor.URL_RE.search(line)
-        if url_match:
-            current["link"] = url_match.group(0).rstrip(".,;:")
-        elif re.search(r"\b(technologies|tech stack|tools)\b", line, re.I):
-            current["technologies"] = re.sub(r"^.*?[:\-]\s*", "", line).strip()
-        elif len(skill_extractor.extract_skills(line, line)) >= 2:
-            current["technologies"] = line
-        elif current["description"]:
+
+        if current["description"]:
             current["description"] += " " + line
         else:
             current["description"] = line
+        pending_blank = False
 
     finalize()
     return projects
 
 
-def _extract_certifications(source: str, locations: list) -> list:
+def _extract_certifications(source: str, org_entities: list) -> list:
     certifications = []
     for raw_line in (source or "").splitlines():
         line = _clean_line(raw_line)
@@ -213,8 +315,8 @@ def _extract_certifications(source: str, locations: list) -> list:
                 (part for part in reversed(parts[:-1]) if not regex_extractor.YEAR_RE.fullmatch(part)),
                 "",
             )
-        elif locations:
-            issuer = locations[0]
+        else:
+            issuer = next((org for org in org_entities if org.lower() in line.lower()), "")
 
         if issuer_match or len(parts) == 1:
             name = re.split(r"\b(?:by|from|issued by)\b", line, flags=re.I)[0].strip(" :-")
@@ -282,13 +384,27 @@ def build_profile(text: str, ner_runner=None) -> dict:
     organizations = _entities_by_label(entities, {"ORG", "ORGANIZATION"}, threshold)
     locations = _entities_by_label(entities, {"LOC", "LOCATION", "GPE"}, threshold)
 
-    emails = regex_extractor.find_emails(text)
-    phone = regex_extractor.find_phone(text)
-    urls = regex_extractor.find_urls(text)
-    pincode = regex_extractor.find_pincode(text)
-    full_name = _extract_name(text, sections, persons, uncertain)
+    contact_text = _contact_source(text, sections)
+    emails = regex_extractor.find_emails(contact_text) or regex_extractor.find_emails(text)
+    phones = regex_extractor.find_phones(contact_text) or regex_extractor.find_phones(text)
+    phone = regex_extractor.find_preferred_phone(contact_text) or (phones[0] if phones else "")
+    contact_urls = regex_extractor.find_urls(contact_text)
+    all_urls = regex_extractor.find_urls(text)
+    urls = {
+        "linkedin": contact_urls["linkedin"] or all_urls["linkedin"],
+        "github": contact_urls["github"] or all_urls["github"],
+        "portfolio": contact_urls["portfolio"],
+    }
+    pincode = regex_extractor.find_pincode(contact_text) or regex_extractor.find_pincode(text)
+    full_name = _extract_name(contact_text, sections, persons, uncertain)
     address = _extract_address(text, sections, locations, pincode, uncertain)
-    city, state = _extract_city_state(text or "", locations)
+    city, state = _extract_city_state(contact_text, locations, uncertain)
+    if len(emails) > 1:
+        uncertain.add("personal_details.email")
+    if len(phones) > 1:
+        uncertain.add("personal_details.mobile")
+    if pincode:
+        uncertain.add("personal_details.pincode")
 
     education = education_extractor.extract_education(text, sections, organizations)
     skills = skill_extractor.extract_skills(text, sections.get("skills", ""))

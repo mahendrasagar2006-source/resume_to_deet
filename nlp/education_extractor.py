@@ -76,6 +76,16 @@ def find_specialization(line: str) -> str:
     return ""
 
 
+def _clean_institution(line: str) -> str:
+    value = re.split(r"\s*[|]\s*", _clean_line(line))[0]
+    value = regex_extractor.DATE_RANGE_RE.sub("", value)
+    value = re.split(r"\b(?:cgpa|gpa|percentage)\b", value, flags=re.I)[0]
+    value = regex_extractor.YEAR_RE.sub("", value)
+    value = re.sub(r"\b\d{2,3}(?:\.\d{1,2})?\s*%", "", value)
+    value = re.sub(r"\s{2,}", " ", value)
+    return value.strip(" \t:-–—,")
+
+
 def _new_record(degree: str, line: str) -> dict:
     return {
         "qualification": degree,
@@ -115,7 +125,7 @@ def extract_education(text: str, sections: dict = None, org_entities: list = Non
             continue
 
         if not current["institution"] and COLLEGE_HINT_RE.search(line):
-            current["institution"] = line
+            current["institution"] = _clean_institution(line)
         elif not current["specialization"]:
             specialization = find_specialization(line)
             if specialization:
@@ -133,12 +143,18 @@ def extract_education(text: str, sections: dict = None, org_entities: list = Non
     if current:
         records.append(current)
 
-    for record in records:
-        if not record["institution"]:
-            for entity in org_entities:
-                if COLLEGE_HINT_RE.search(entity):
-                    record["institution"] = entity
-                    break
+    college_entities = [
+        entity
+        for entity in org_entities
+        if entity and COLLEGE_HINT_RE.search(entity) and entity.lower() in source.lower()
+    ]
+    for index, record in enumerate(records):
+        if record["institution"] or not college_entities:
+            continue
+        if len(college_entities) == 1:
+            record["institution"] = college_entities[0]
+        elif index < len(college_entities):
+            record["institution"] = college_entities[index]
 
     return records
 
